@@ -68,8 +68,8 @@ A separate page for authors. Two clicks: drop a file, then publish.
   images, the bar says how many are needed and *Find images* asks for the article's folder, then fills them
   all. Dropping the folder, or the file together with its images, skips this step. Only images the article
   names are read, and nothing is uploaded before publishing.
-- **Images on other websites** are never downloaded. Each is flagged in place with its site and an *Open
-  image* link; the author pastes, drops or chooses a copy, or publishes without it.
+- **Images on other websites** are never downloaded. Each is flagged in place with its site and a
+  link to open it; the author pastes, drops or chooses a copy, or publishes without it.
 - A **bar fixed to the bottom of the screen** shows the file details, *Replace*, and two buttons:
   *Publish with Product account* or *Publish with Identity account*. One click signs the text
   (checked with the reader's own parser), then stores it. The placeholder then becomes the real
@@ -117,7 +117,8 @@ The page sends it already wrapped. V1 fixtures still verify but are abandoned.
   metadata such as GPS; GIFs kept as they are) and must fit one Bulletin upload. Publishing uploads the
   images, rewrites their paths to `ipfs://` links (checked: nothing else in the text may change), then
   signs. The reader fetches images through the User-Agent, checks them against their id and shows them as
-  `blob:` URLs (the only images the CSP allows); web images are never loaded.
+  `blob:` URLs (the only images the CSP allows). Web images are never loaded:
+  the reader names the site and links to the image.
 
 Builds per network (settings in `.env.paseo` / `.env.polkadot`, read by `src/config.ts`):
 

@@ -12,7 +12,7 @@ import { bytesToHex } from '../envelope.ts';
 import { getBackend, type Account, type Backend } from '../host/backend.ts';
 import { problemMessage } from '../host/problems.ts';
 import { shortKey, type AuthorIdentity } from '../identity.ts';
-import { fillPublishedSlot, imageSlots, setSlot, showSlotImage, slotSrc } from '../imageSlots.ts';
+import { fillPublishedSlot, imageSlots, setSlot, showSlotImage, showUnpublishedSlot, slotSrc } from '../imageSlots.ts';
 import { cidFromImageSrc, formatBytes, imageSrcFor, isLocalImageSrc, matchImageFile, normalizeImagePath, webImageUrl } from '../images.ts';
 import { headingDomId, imageSources, renderArticle, rewriteImageSources } from '../markdown.ts';
 import { initialPublish, isBusy, publishNext, signingPayload, type PublishEvent, type PublishState } from './flow.ts';
@@ -286,7 +286,7 @@ function warnings(check: ArticleCheck): (string | HTMLElement)[] {
     out.push(h('span', '', `${missing === 1 ? '1 image needs' : `${missing} images need`} a file. Use “Find images” below and choose the article’s folder, or `, files, '. Nothing is uploaded until you publish.'));
   }
   const web = webImages().length;
-  if (web) out.push(`${web === 1 ? '1 image is' : `${web} images are`} on another website. Readers won’t see ${web === 1 ? 'it' : 'them'} unless you add ${web === 1 ? 'a copy' : 'copies'} here.`);
+  if (web) out.push(`${web === 1 ? '1 image is' : `${web} images are`} on another website, not on Polkadot. Readers only get ${web === 1 ? 'a link to it unless you add a copy' : 'links to them unless you add copies'} here.`);
   return out;
 }
 
@@ -469,8 +469,8 @@ function droppable(slot: HTMLElement, src: string, note: string, invalid = false
     ? h(
         'span',
         'img-hint',
-        `This image is on ${url.host}, so readers won’t see it. `,
-        button('Open image', 'img-choose text-action', () => {
+        `This image is on ${url.host}, not on Polkadot. Readers only get a link to it unless you add a copy: `,
+        button('open the image', 'img-choose text-action', () => {
           setPasteTarget(src);
           void backend?.openApp(url.href);
         }),
@@ -539,7 +539,7 @@ function updateSlots(): void {
     if (slot.dataset.shown === key) continue;
     slot.dataset.shown = key;
     if (entry?.s === 'ready') showSlotImage(slot, entry.image.url, entry.image.width, entry.image.height);
-    else if (published()) setSlot(slot, 'unavailable'); // as readers see it
+    else if (published()) showUnpublishedSlot(slot); // as readers see it
     else if (entry?.s === 'preparing') setSlot(slot, 'preparing', `Preparing ${entry.name}…`);
     else if (entry?.s === 'error') droppable(slot, src, entry.message, true);
     else droppable(slot, src, '');

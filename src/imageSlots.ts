@@ -8,10 +8,12 @@ import { trace } from './debugLog.ts';
 import { bytesToHex } from './envelope.ts';
 import { getBackend } from './host/backend.ts';
 import { fail, ok, type Outcome } from './host/problems.ts';
-import { cidFromImageSrc, sniffImageType } from './images.ts';
+import { cidFromImageSrc, sniffImageType, webImageUrl } from './images.ts';
 
-export type SlotState = 'loading' | 'loaded' | 'unavailable' | 'failed' | 'droppable' | 'preparing' | 'invalid';
-const STATES: SlotState[] = ['loading', 'loaded', 'unavailable', 'failed', 'droppable', 'preparing', 'invalid'];
+export type SlotState = 'loading' | 'loaded' | 'unavailable' | 'failed' | 'droppable' | 'preparing' | 'invalid' | 'external';
+const STATES: SlotState[] = ['loading', 'loaded', 'unavailable', 'failed', 'droppable', 'preparing', 'invalid', 'external'];
+/** States with a link or button inside: role="img" would hide those from screen readers. */
+const INTERACTIVE: SlotState[] = ['failed', 'droppable', 'invalid', 'external'];
 
 export const imageSlots = (root: ParentNode): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.img-slot')];
 export const slotSrc = (slot: HTMLElement): string => slot.dataset.src ?? '';
@@ -27,6 +29,7 @@ function el(tag: string, className: string, text = ''): HTMLElement {
 /** Put a slot in a state, with an optional line under the image description. */
 export function setSlot(slot: HTMLElement, state: SlotState, note = ''): void {
   for (const s of STATES) slot.classList.toggle(`is-${s}`, s === state);
+  slot.setAttribute('role', INTERACTIVE.includes(state) ? 'group' : 'img');
   slot.querySelector('img')?.remove();
   slot.querySelector('.img-note')?.remove();
   if (note) slot.append(el('span', 'img-note', note));
@@ -99,11 +102,27 @@ export function fillPublishedSlot(slot: HTMLElement, cid: string): void {
   });
 }
 
+/**
+ * An image that isn't on Polkadot, as readers see it. One on a website names the site and links to
+ * it, like any link in the article. It is never loaded here: the site could swap the picture after
+ * the article was signed, and would see who reads it.
+ */
+export function showUnpublishedSlot(slot: HTMLElement): void {
+  const url = webImageUrl(slotSrc(slot));
+  if (!url) return setSlot(slot, 'unavailable');
+  setSlot(slot, 'external', `This image is on ${url.host}, not on Polkadot. `);
+  const link = el('a', '', 'Open image') as HTMLAnchorElement;
+  link.href = url.href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer nofollow';
+  slot.querySelector('.img-note')?.append(link);
+}
+
 /** The reader: published images load; anything else (web addresses, local paths) is not loaded. */
 export function fillReaderImages(root: ParentNode): void {
   for (const slot of imageSlots(root)) {
     const cid = cidFromImageSrc(slotSrc(slot));
     if (cid) fillPublishedSlot(slot, cid);
-    else setSlot(slot, 'unavailable');
+    else showUnpublishedSlot(slot);
   }
 }
