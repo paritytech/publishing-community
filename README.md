@@ -64,6 +64,12 @@ A separate page for authors. Two clicks: drop a file, then publish.
   article exactly as the reader will, with an "Unsigned draft" placeholder where the author bar
   goes. Notes on anything the reader will display differently (images, blocked links, no title)
   sit above the article.
+- **Find images**: a page can't read the files next to the one you choose. When the article uses local
+  images, the bar says how many are needed and *Find images* asks for the article's folder, then fills them
+  all. Dropping the folder, or the file together with its images, skips this step. Only images the article
+  names are read, and nothing is uploaded before publishing.
+- **Images on other websites** are never downloaded. Each is flagged in place with its site and an *Open
+  image* link; the author pastes, drops or chooses a copy, or publishes without it.
 - A **bar fixed to the bottom of the screen** shows the file details, *Replace*, and two buttons:
   *Publish with Product account* or *Publish with Identity account*. One click signs the text
   (checked with the reader's own parser), then stores it. The placeholder then becomes the real

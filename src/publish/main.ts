@@ -13,7 +13,7 @@ import { getBackend, type Account, type Backend } from '../host/backend.ts';
 import { problemMessage } from '../host/problems.ts';
 import { shortKey, type AuthorIdentity } from '../identity.ts';
 import { fillPublishedSlot, imageSlots, setSlot, showSlotImage, slotSrc } from '../imageSlots.ts';
-import { cidFromImageSrc, formatBytes, imageSrcFor, matchImageFile, normalizeImagePath } from '../images.ts';
+import { cidFromImageSrc, formatBytes, imageSrcFor, isLocalImageSrc, matchImageFile, normalizeImagePath, webImageUrl } from '../images.ts';
 import { headingDomId, imageSources, renderArticle, rewriteImageSources } from '../markdown.ts';
 import { initialPublish, isBusy, publishNext, signingPayload, type PublishEvent, type PublishState } from './flow.ts';
 import { articleIdFor, checkArticle, decodeMarkdownFile, FileProblem, isMarkdownName, type ArticleCheck, type MarkdownFileInfo } from './markdownFile.ts';
@@ -119,6 +119,21 @@ function fileInput(target?: string): HTMLInputElement {
   return input;
 }
 
+/** A hidden input for the article's missing images: its whole folder, or several image files. */
+function missingImagesInput(pick: 'folder' | 'files'): HTMLInputElement {
+  const input = h('input', 'visually-hidden');
+  input.type = 'file';
+  input.multiple = true;
+  if (pick === 'folder') input.webkitdirectory = true;
+  else input.accept = 'image/png,image/jpeg,image/gif,image/webp,image/avif';
+  input.disabled = isBusy(state.flow);
+  input.addEventListener('change', () => {
+    const files = [...(input.files ?? [])].map((file) => ({ file, path: file.webkitRelativePath || file.name }));
+    if (files.length) findImages(files);
+  });
+  return input;
+}
+
 const kb = (n: number) => (n < 1000 ? `${n} bytes` : `${(n / 1000).toFixed(1)} KB`);
 
 function set(patch: Partial<State>): void {
@@ -155,6 +170,7 @@ async function takeMarkdown(file: File): Promise<boolean> {
   const articleId = articleIdFor(check.title, info.name);
   for (const entry of state.images.values()) if (entry.s === 'ready') URL.revokeObjectURL(entry.image.url);
   uploadedImages.clear();
+  pasteTarget = null;
   // Re-render the preview with the real id so in-article links point at its headings.
   set({
     file: info,
@@ -190,17 +206,39 @@ async function takeFiles(files: DroppedFile[], target?: string): Promise<void> {
   const used = new Set<DroppedFile>();
   for (const src of imageAddresses()) {
     if (state.images.get(src)?.s === 'ready' && !articles.length) continue;
-    const match = matchImageFile(src, images);
+    const match = matchImageFile(src, images, articles[0]?.path);
     if (match) {
       used.add(match);
       void assignImage(src, match);
     }
   }
-  const unused = images.filter((f) => !used.has(f));
+  // A folder may hold anything; only files the author picked one by one are worth a message.
+  const unused = images.filter((f) => !used.has(f) && !f.path.includes('/'));
   if (unused.length) {
     const names = unused.slice(0, 3).map((f) => `“${f.file.name}”`).join(', ') + (unused.length > 3 ? ` and ${unused.length - 3} more` : '');
     set({ fileError: `${names} ${unused.length === 1 ? 'doesn’t' : 'don’t'} match an image in the article. Drop an image onto its placeholder to use it there.` });
   }
+}
+
+/**
+ * "Find images": fill the article's missing local images from its folder (or from chosen files).
+ * Only the images the article names are read. The article stays as it is, even if the folder has it too.
+ */
+function findImages(files: DroppedFile[]): void {
+  if (!state.file || isBusy(state.flow) || published()) return;
+  const { name, bytes } = state.file;
+  const here = files.filter((f) => f.file.name === name && f.file.size === bytes);
+  const articlePath = here.length === 1 ? here[0].path : undefined;
+  const images = files.filter((f) => !isMarkdownName(f.file.name));
+  const notFound: string[] = [];
+  for (const src of missingImages()) {
+    const match = matchImageFile(src, images, articlePath);
+    if (match) void assignImage(src, match);
+    else notFound.push(normalizeImagePath(src));
+  }
+  if (!notFound.length) return;
+  const names = notFound.slice(0, 3).map((n) => `“${n}”`).join(', ') + (notFound.length > 3 ? ` and ${notFound.length - 3} more` : '');
+  set({ fileError: `${names} ${notFound.length === 1 ? 'wasn’t' : 'weren’t'} there. Try the folder that holds the article and its images.` });
 }
 
 /** Prepare one file for one image address (resize, re-save without metadata). */
@@ -231,14 +269,24 @@ function imageAddresses(): string[] {
   return [...new Set(imageSources(state.file.markdown).filter((src) => src && !cidFromImageSrc(src)))];
 }
 
-const missingImages = () => imageAddresses().filter((src) => state.images.get(src)?.s !== 'ready');
+/** Images still without a usable file (one being prepared has its file). */
+const withoutFile = () => imageAddresses().filter((src) => !['ready', 'preparing'].includes(state.images.get(src)?.s ?? ''));
+/** Local images the author can add from the article's folder. */
+const missingImages = () => withoutFile().filter(isLocalImageSrc);
+/** Images the article links to elsewhere: never downloaded, the author can add a copy. */
+const webImages = () => withoutFile().filter((src) => !isLocalImageSrc(src));
 const preparingImages = () => [...state.images.values()].some((e) => e.s === 'preparing');
 
 /** Warnings shown above the article; publishing waits for them unless skipped. */
-function warnings(check: ArticleCheck): string[] {
-  const out = [...check.notes];
+function warnings(check: ArticleCheck): (string | HTMLElement)[] {
+  const out: (string | HTMLElement)[] = [...check.notes];
   const missing = missingImages().length;
-  if (missing) out.push(`${missing === 1 ? '1 image needs' : `${missing} images need`} a file: drop ${missing === 1 ? 'it onto its placeholder' : 'them onto their placeholders'} below, or drop them all at once to match them by name.`);
+  if (missing) {
+    const files = h('label', 'text-action', missingImagesInput('files'), 'choose the image files');
+    out.push(h('span', '', `${missing === 1 ? '1 image needs' : `${missing} images need`} a file. Use “Find images” below and choose the article’s folder, or `, files, '. Nothing is uploaded until you publish.'));
+  }
+  const web = webImages().length;
+  if (web) out.push(`${web === 1 ? '1 image is' : `${web} images are`} on another website. Readers won’t see ${web === 1 ? 'it' : 'them'} unless you add ${web === 1 ? 'a copy' : 'copies'} here.`);
   return out;
 }
 
@@ -416,10 +464,56 @@ function droppable(slot: HTMLElement, src: string, note: string, invalid = false
   setSlot(slot, invalid ? 'invalid' : 'droppable', note);
   const name = normalizeImagePath(src).split('/').pop() || 'the image';
   const choose = h('label', 'img-choose text-action', fileInput(src), 'choose a file');
-  const hint = h('span', 'img-hint', `Drop ${name} here, or `, choose);
+  const url = webImageUrl(src);
+  const hint = url
+    ? h(
+        'span',
+        'img-hint',
+        `This image is on ${url.host}, so readers won’t see it. `,
+        button('Open image', 'img-choose text-action', () => {
+          setPasteTarget(src);
+          void backend?.openApp(url.href);
+        }),
+        ', copy it, then paste or drop it here, or ',
+        choose,
+        '.',
+      )
+    : h('span', 'img-hint', `Drop or paste ${name} here, or `, choose);
   const line = slot.querySelector('.img-note');
   if (line) line.append(hint);
   else slot.append(h('span', 'img-note', hint)); // no message: the hint is the only line
+}
+
+/** The placeholder a pasted image goes to: the last one the author clicked (its address in the article). */
+let pasteTarget: string | null = null;
+
+/** The placeholders still waiting for a file. */
+const openSlots = (): HTMLElement[] =>
+  articleCache && !published() ? imageSlots(articleCache.el).filter((s) => s.matches('.is-droppable, .is-invalid')) : [];
+
+function setPasteTarget(src: string | null): void {
+  pasteTarget = src;
+  for (const slot of openSlots()) slot.classList.toggle('is-target', slotSrc(slot) === src);
+}
+
+/** An image pasted anywhere goes to the clicked placeholder, or to the only one left. */
+function pasteImage(e: ClipboardEvent): void {
+  const file = [...(e.clipboardData?.files ?? [])].find((f) => f.type.startsWith('image/'));
+  const open = [...new Set(openSlots().map(slotSrc))];
+  if (!file || !open.length || isBusy(state.flow)) return;
+  e.preventDefault();
+  const target = pasteTarget !== null && open.includes(pasteTarget) ? pasteTarget : open.length === 1 ? open[0] : null;
+  if (target === null) return set({ fileError: 'Click the placeholder this image belongs to, then paste again.' });
+  setPasteTarget(null);
+  void assignImage(target, { file, path: file.name });
+}
+
+/** "Fix them": bring the first image that is on a website into view, ready for a paste. */
+function showFirstWebImage(): void {
+  const slot = openSlots().find((s) => !isLocalImageSrc(slotSrc(s)));
+  if (!slot) return;
+  setPasteTarget(slotSrc(slot));
+  slot.scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
 
 /** Show each image of the preview: its prepared file, a placeholder, or (published) from Bulletin. */
@@ -445,6 +539,7 @@ function updateSlots(): void {
     if (slot.dataset.shown === key) continue;
     slot.dataset.shown = key;
     if (entry?.s === 'ready') showSlotImage(slot, entry.image.url, entry.image.width, entry.image.height);
+    else if (published()) setSlot(slot, 'unavailable'); // as readers see it
     else if (entry?.s === 'preparing') setSlot(slot, 'preparing', `Preparing ${entry.name}…`);
     else if (entry?.s === 'error') droppable(slot, src, entry.message, true);
     else droppable(slot, src, '');
@@ -558,6 +653,8 @@ function publishMenu(): HTMLElement {
 }
 
 function draftControls(file: MarkdownFileInfo, check: ArticleCheck): HTMLElement[] {
+  const missing = missingImages().length;
+  const web = webImages().length;
   return [
     h(
       'div',
@@ -570,8 +667,18 @@ function draftControls(file: MarkdownFileInfo, check: ArticleCheck): HTMLElement
       ? h(
           'div',
           'resolve-warnings',
-          h('span', 'resolve-text', 'Please resolve the warnings before publishing'),
-          button('Skip', 'text-action', () => set({ warningsSkipped: true })),
+          ...(missing
+            ? [
+                h('span', 'resolve-text', missing === 1 ? '1 image needed' : `${missing} images needed`),
+                h('label', 'primary find-images', missingImagesInput('folder'), 'Find images'),
+              ]
+            : web
+              ? [
+                  h('span', 'resolve-text', web === 1 ? '1 image isn’t stored on Polkadot' : `${web} images aren’t stored on Polkadot`),
+                  button(web === 1 ? 'Fix it' : 'Fix them', 'primary', showFirstWebImage),
+                ]
+              : [h('span', 'resolve-text', 'Please resolve the warnings before publishing')]),
+          button(web && !missing ? `Publish without ${web === 1 ? 'it' : 'them'}` : 'Skip', 'text-action', () => set({ warningsSkipped: true })),
         )
       : publishMenu(),
   ];
@@ -720,8 +827,8 @@ function render(): void {
         `dropzone${state.dragging ? ' is-over' : ''}`,
         fileInput(),
         h('span', 'dropzone-title', 'Drop your article here'),
-        h('span', 'dropzone-sub', 'or ', h('span', 'link-like', 'choose a file')),
-        h('span', 'dropzone-hint', 'A Markdown (.md) file, up to 1 MB, with its images if it has any. You’ll see a preview before anything is published.'),
+        h('span', 'dropzone-sub', 'or ', h('span', 'link-like', 'choose a post')),
+        h('span', 'dropzone-hint', 'A Markdown (.md) file, up to 1 MB. If it uses local images, you can add them all in the next step, or drop its whole folder here. You’ll see a preview before anything is published.'),
       ),
     );
     if (state.fileError) main.append(h('p', 'problem', state.fileError));
@@ -794,6 +901,17 @@ export function mountPublish(root: HTMLElement): () => void {
     },
     { signal: listeners.signal },
   );
+
+  // Click a placeholder, then paste an image into it.
+  document.addEventListener(
+    'click',
+    (e) => {
+      const slot = e.target instanceof Element ? e.target.closest<HTMLElement>('.img-slot.is-droppable, .img-slot.is-invalid') : null;
+      if (slot) setPasteTarget(slotSrc(slot));
+    },
+    { signal: listeners.signal },
+  );
+  on('paste', pasteImage);
 
   // Drag and drop anywhere on the page: an article, images, or a folder with both. Images
   // dropped onto a placeholder go there; elsewhere they're matched to the article by file name.
