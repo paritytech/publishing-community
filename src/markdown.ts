@@ -3,7 +3,7 @@
 // Raw HTML is escaped, links are limited to an allowlist of schemes, and an image
 // renders as an empty slot (.img-slot, its address in data-src) that the page fills
 // itself: published ipfs:// images are fetched and checked against their id, web
-// images are never loaded.
+// images are never loaded (the page links to them instead).
 import MarkdownIt from 'markdown-it';
 import type { Env, StateCore, Token } from 'markdown-it';
 

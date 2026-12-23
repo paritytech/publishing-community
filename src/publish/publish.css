@@ -134,6 +134,9 @@
   font-size: 14px;
   line-height: 20px;
 }
+.notes .text-action {
+  color: inherit;
+}
 .notes li + li {
   margin-top: 6px;
 }
@@ -456,6 +459,11 @@
   cursor: default;
 }
 
+label.primary:focus-within {
+  outline: 2px solid var(--verified);
+  outline-offset: 2px;
+}
+
 .text-action {
   flex: none;
   padding: 0;
@@ -602,6 +610,10 @@ label.text-action:focus-within {
 .dragging-images .img-slot.is-droppable,
 .dragging-images .img-slot.is-invalid {
   border-color: #a8a8a8;
+}
+/* The placeholder a pasted image will go to. */
+.img-slot.is-target:is(.is-droppable, .is-invalid) {
+  border-color: var(--fg);
 }
 .img-slot.is-over {
   border-color: var(--verified) !important;
