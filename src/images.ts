@@ -79,11 +79,26 @@ export function normalizeImagePath(src: string): string {
 
 const baseName = (p: string) => p.slice(p.lastIndexOf('/') + 1).toLowerCase();
 
+/** Where a local image path points, seen from the article's own place in a folder. Null outside that folder. */
+export function resolveFromArticle(src: string, articlePath: string): string | null {
+  const parts = articlePath.split('/').slice(0, -1);
+  for (const part of normalizeImagePath(src).split('/')) {
+    if (part === '' || part === '.') continue;
+    if (part !== '..') parts.push(part);
+    else if (parts.pop() === undefined) return null;
+  }
+  return parts.join('/');
+}
+
 /**
- * Which dropped file an image path refers to: the same file name, preferring the file whose
- * folder path ends like the article's path ("images/a.png" over "other/a.png"). Null if none.
+ * Which file an image path refers to. When the article's own path in the folder is known, the file
+ * at exactly that place wins. Otherwise the same file name, preferring the file whose folder path
+ * ends like the article's path ("images/a.png" over "other/a.png"). Null if none.
  */
-export function matchImageFile<F extends DroppedImageFile>(src: string, files: readonly F[]): F | null {
+export function matchImageFile<F extends DroppedImageFile>(src: string, files: readonly F[], articlePath?: string): F | null {
+  const exact = articlePath !== undefined && isLocalImageSrc(src) ? resolveFromArticle(src, articlePath)?.toLowerCase() : undefined;
+  const there = exact ? files.find((f) => f.path.toLowerCase() === exact) : undefined;
+  if (there) return there;
   const wanted = normalizeImagePath(src).toLowerCase();
   const name = baseName(wanted);
   const candidates = files.filter((f) => baseName(f.path) === name);
@@ -94,6 +109,16 @@ export function matchImageFile<F extends DroppedImageFile>(src: string, files: r
 /** Local paths only: ipfs:// images are already published, web images are never loaded. */
 export function isLocalImageSrc(src: string): boolean {
   return src !== '' && !/^[a-z][a-z0-9+.-]*:/i.test(src) && !src.startsWith('//');
+}
+
+/** The address of an image on a website, to open it and to name the site. Null for anything else. */
+export function webImageUrl(src: string): URL | null {
+  if (!/^(https?:)?\/\//i.test(src)) return null;
+  try {
+    return new URL(src.startsWith('//') ? `https:${src}` : src);
+  } catch {
+    return null;
+  }
 }
 
 export const formatBytes = (n: number): string =>
