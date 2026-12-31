@@ -130,6 +130,34 @@ export function formatDate(iso: string | null): string | null {
   return new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }).format(d);
 }
 
+/** The card's first paragraph: who signed. */
+function signedBy(name: string, keyOnly: boolean): HTMLElement {
+  return h(
+    'p',
+    'card-lede',
+    'This article was signed with ',
+    ...(keyOnly ? ['the key ', h('b', '', name), '.'] : [h('b', '', `${name}’s`), ' key.']),
+    ' Your browser checked the signature just now: the text hasn’t changed by a single character since it was signed.',
+  );
+}
+
+const PLACEHOLDER_NOTE = 'Author name is a placeholder.';
+
+/**
+ * Put the author's name into a byline that shows the short key. Only the name, the initials and
+ * the card's text change, so an open card stays open and the page doesn't move.
+ */
+export function showAuthor(body: HTMLElement, author: AuthorIdentity): void {
+  const root = body.querySelector('.byline-block');
+  if (!root || author.source === 'key') return;
+  const label = root.querySelector('.author-name')!;
+  label.textContent = author.name;
+  label.classList.remove('is-key');
+  root.querySelector('.avatar-face')!.textContent = initials(author.name);
+  root.querySelector('.card-lede')!.replaceWith(signedBy(author.name, false));
+  if (author.source === 'placeholder') root.querySelector('.verify-card')!.append(h('p', 'card-note', PLACEHOLDER_NOTE));
+}
+
 export function renderByline({ envelope, rawEnvelope, author, articleId, link, publishedAt, keep }: BylineInput): HTMLElement {
   const name = author?.name ?? 'Unknown author';
   // No identity: the byline shows the signer's short key, and the avatar has no initials.
@@ -182,13 +210,7 @@ export function renderByline({ envelope, rawEnvelope, author, articleId, link, p
     'div',
     'verify-card',
     h('div', 'card-head', icon(CHECK, 'card-check'), h('strong', '', 'Verified author')),
-    h(
-      'p',
-      'card-lede',
-      'This article was signed with ',
-      ...(keyOnly ? ['the key ', h('b', '', name), '.'] : [h('b', '', `${name}’s`), ' key.']),
-      ' Your browser checked the signature just now: the text hasn’t changed by a single character since it was signed.',
-    ),
+    signedBy(name, keyOnly),
     h(
       'dl',
       'card-details',
@@ -204,7 +226,7 @@ export function renderByline({ envelope, rawEnvelope, author, articleId, link, p
   // Say plainly what the signature does NOT cover.
   const notes: string[] = [];
   if (dateText) notes.push('The date comes from the article source and isn’t covered by the signature.');
-  if (author?.source === 'placeholder') notes.push('Author name is a placeholder.');
+  if (author?.source === 'placeholder') notes.push(PLACEHOLDER_NOTE);
   if (notes.length) card.append(h('p', 'card-note', notes.join(' ')));
 
   // The card opens from the shield, so it is anchored to the right edge.

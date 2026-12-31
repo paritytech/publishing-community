@@ -1,10 +1,10 @@
 import './style.css';
-import { attachBylines } from './byline.ts';
+import { attachBylines, showAuthor } from './byline.ts';
 import { openEnvelope, ReaderError } from './envelope.ts';
 import { looksLikeCid } from './cid.ts';
 import { shareUrl } from './config.ts';
 import { getBackend } from './host/backend.ts';
-import { resolveAuthor, type AuthorIdentity } from './identity.ts';
+import { keyIdentity, resolveAuthor } from './identity.ts';
 import { loadArticle } from './loadArticle.ts';
 import { headingDomId, renderArticle } from './markdown.ts';
 import { fillReaderImages } from './imageSlots.ts';
@@ -100,20 +100,18 @@ async function openArticle(id: string, anchor: string | null): Promise<void> {
     const body = el('div', { className: 'prose' });
     body.innerHTML = rendered.html;
 
-    let author: AuthorIdentity | null = null;
-    loader.step('author');
-    try {
-      // v2 names come from dotNS through the backend (dot.li, or local placeholders in development).
-      author = await resolveAuthor(env.version, env.publicKey, async (pk) => (await getBackend()).namesOf(pk));
-    } catch (e) {
-      console.warn('[publish:reader] author lookup failed', e); // show "Unknown author"; the signature is still verified
-    }
-    if (seq !== loadSeq) return;
     // Author bar under the title, repeated after an end mark (shared with the publish page).
     const link = looksLikeCid(id) ? shareUrl(id) : `${location.origin}${location.pathname}#${encodeURIComponent(id)}`;
     // Published articles get a small clock: how long Bulletin keeps them, and a link to keep them alive.
     const keep = looksLikeCid(id) ? createKeepAlive(id) : null;
-    attachBylines(body, { envelope: env, rawEnvelope: text, author, articleId: id, link, publishedAt, keep: keep?.root });
+    attachBylines(body, { envelope: env, rawEnvelope: text, author: keyIdentity(env.publicKey), articleId: id, link, publishedAt, keep: keep?.root });
+    // The article never waits for the author's name: v2 names come from dotNS through the backend (dot.li,
+    // or local placeholders in development), a chain read that takes seconds and has no time limit.
+    // The byline starts with the signer's short key, and the name replaces it when it arrives.
+    void resolveAuthor(env.version, env.publicKey, async (pk) => (await getBackend()).namesOf(pk)).then(
+      (author) => showAuthor(body, author),
+      (e) => console.warn('[publish:reader] author lookup failed', e), // the short key stays; the signature is still verified
+    );
 
     await loader.succeed();
     if (seq !== loadSeq) return;

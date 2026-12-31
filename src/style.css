@@ -935,7 +935,7 @@ p > .img-slot:only-child {
   to { opacity: 1; transform: none; }
 }
 
-/* Three parts: fetch, signature, author. The running part creeps forward; a finished one fills. */
+/* Two parts: fetch, signature. The running part creeps forward; a finished one fills. */
 .vload-bar {
   display: flex;
   gap: 6px;

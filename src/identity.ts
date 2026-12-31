@@ -23,6 +23,11 @@ export function shortKey(publicKeyHex: string): string {
   return `${publicKeyHex.slice(0, 8)}…${publicKeyHex.slice(-6)}`;
 }
 
+/** The identity shown while a name is unknown: the shortened public key. */
+export function keyIdentity(publicKeyHex: string): AuthorIdentity {
+  return { name: shortKey(publicKeyHex), source: 'key' };
+}
+
 /**
  * Placeholder names for specific keys. The local test key (tools/sign-fixtures.ts, derived
  * from a public string) signs the sample fixtures and shows as "test.01".
@@ -37,7 +42,7 @@ export type NamesLookup = (publicKeyHex: string) => Promise<Outcome<AccountNames
 function resolveV1Author(publicKeyHex: string): AuthorIdentity {
   const known = PLACEHOLDER_BY_KEY[publicKeyHex.toLowerCase()];
   if (known) return { name: known, source: 'placeholder' };
-  return { name: shortKey(publicKeyHex), source: 'key' };
+  return keyIdentity(publicKeyHex);
 }
 
 async function resolveV2Author(publicKeyHex: string, lookup: NamesLookup | undefined): Promise<AuthorIdentity> {
@@ -45,13 +50,13 @@ async function resolveV2Author(publicKeyHex: string, lookup: NamesLookup | undef
   const result = await lookup(publicKeyHex);
   if (!result.ok) throw new Error(`dotNS lookup failed: ${result.problem.detail}`);
   const name = displayName(result.value);
-  return name ? { name, source: 'dotns' } : { name: shortKey(publicKeyHex), source: 'key' };
+  return name ? { name, source: 'dotns' } : keyIdentity(publicKeyHex);
 }
 
 /**
  * Resolve the signer's name using the source for this envelope version.
  * Throws if there is no source for the version or the lookup fails; the reader then
- * shows "Unknown author" (the signature is still verified).
+ * keeps showing the short key (the signature is still verified).
  */
 export async function resolveAuthor(version: number, publicKeyHex: string, lookup?: NamesLookup): Promise<AuthorIdentity> {
   if (version === 1) return resolveV1Author(publicKeyHex);

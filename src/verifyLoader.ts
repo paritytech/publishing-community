@@ -1,6 +1,6 @@
 // The "verifying article" screen. The article's id starts scrambled and settles into the
-// real id, left to right, as the steps go by; a three-part line under the status fills
-// one part per step (fetch, signature, author). On success the id and line turn green, a
+// real id, left to right, as the steps go by; a two-part line under the status fills
+// one part per step (fetch, signature). On success the id and line turn green, a
 // check draws in, and the article replaces the screen.
 //
 // It fades in after a short delay (CSS), so a fast local load never flashes it, and the
@@ -12,17 +12,16 @@ const SUCCESS_MS = 620;
 const SCRAMBLE = 'abcdefghijklmnopqrstuvwxyz234567'; // base32, what a CID is written in
 const FLICKER_MS = 55;
 
-export type VerifyStep = 'fetching' | 'checking' | 'author';
-const STEPS: readonly VerifyStep[] = ['fetching', 'checking', 'author'];
+export type VerifyStep = 'fetching' | 'checking';
+const STEPS: readonly VerifyStep[] = ['fetching', 'checking'];
 
 const STEP_TEXT: Record<VerifyStep, string> = {
   fetching: 'Fetching the article',
   checking: 'Checking the signature',
-  author: 'Looking up the author',
 };
 
 // How much of the id is decoded while each step runs; the rest settles on success.
-const DECODED_BY_STEP: Record<VerifyStep, number> = { fetching: 0.55, checking: 0.8, author: 0.92 };
+const DECODED_BY_STEP: Record<VerifyStep, number> = { fetching: 0.55, checking: 0.92 };
 
 export interface VerifyLoader {
   readonly root: HTMLElement;
